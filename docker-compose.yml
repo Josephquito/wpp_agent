@@ -1,0 +1,10 @@
+services:
+  wpp-agent:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "3000:3000"
+    volumes:
+      # Estado de las funciones del panel (feature-flags.json) persiste entre despliegues
+      - ./data:/app/data

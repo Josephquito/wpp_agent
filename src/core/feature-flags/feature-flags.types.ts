@@ -2,7 +2,7 @@
 
 /** Lo que cada módulo declara para aparecer en el panel. */
 export interface FeatureDefinition {
-  /** Identificador único y estable (ej: "contact-saver"). Se usa en la API y en el store. */
+  /** Identificador único y estable (ej: "ai-agent"). Se usa en la API y en el store. */
   key: string;
   /** Nombre legible para el panel. */
   name: string;

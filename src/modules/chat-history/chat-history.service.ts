@@ -278,7 +278,7 @@ export class ChatHistoryService {
     return n > 0;
   }
 
-  /** Nombre con el que el cliente aparece en su WhatsApp (no el de Google). */
+  /** Nombre con el que el cliente aparece en su WhatsApp (no el nombre del sistema). */
   async nombrePerfil(telefono: string): Promise<string | null> {
     const c = await this.prisma.contacto.findUnique({
       where: { telefono: normalizePhone(telefono) },

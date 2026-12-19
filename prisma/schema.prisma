@@ -1,0 +1,176 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/database/generated"
+  moduleFormat        = "cjs"
+  importFileExtension = ""
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// Quién originó el mensaje.
+/// cliente   = field "messages"
+/// humano    = field "smb_message_echoes" (escrito desde la app Business; el cliente es `to`)
+/// ia        = respuesta generada por IA, registrada por nuestro código al enviar por API (no hay eco)
+/// automatico= plantilla/regla sin IA, registrada por nuestro código al enviar por API
+enum OrigenMensaje {
+  cliente
+  humano
+  ia
+  automatico
+}
+
+model Contacto {
+  id                   Int     @id @default(autoincrement())
+  /// Cómo se llama el cliente a sí mismo en WhatsApp
+  nombrePerfilWhatsapp String? @map("nombre_perfil_whatsapp")
+  /// Normalizado: +593...
+  telefono             String  @unique
+  /// ID de usuario de Meta (EC.…)
+  usuarioMeta          String? @unique @map("usuario_meta")
+
+  creadoEn               DateTime  @default(now()) @map("creado_en")
+  primerMensajeEn        DateTime? @map("primer_mensaje_en")
+  ultimoMensajeClienteEn DateTime? @map("ultimo_mensaje_cliente_en")
+  /// "Activo" se CALCULA con estos campos. No se registra si el cliente lee o no (su respuesta ya implica lectura)
+  ultimoEntregadoEn      DateTime? @map("ultimo_entregado_en")
+  fallosConsecutivos     Int       @default(0) @map("fallos_consecutivos")
+
+  /// Campo libre para probar ideas sin migrar
+  datosExtra Json? @map("datos_extra")
+
+  mensajes Mensaje[]
+
+  @@map("contactos")
+}
+
+model Mensaje {
+  id         Int      @id @default(autoincrement())
+  /// ID de Meta (wamid.…)
+  wamid      String   @unique
+  contactoId Int      @map("contacto_id")
+  contacto   Contacto @relation(fields: [contactoId], references: [id], onDelete: Cascade)
+
+  /// Null solo si un estado llegó ANTES de que se guardara el mensaje saliente;
+  /// se completa cuando nuestro código registra el envío.
+  origen  OrigenMensaje?
+  texto   String?
+  tipo    String         @default("text")
+  /// Hora del mensaje según Meta (null mientras solo exista un estado huérfano)
+  fechaEn DateTime?      @map("fecha_en")
+
+  // Hora de cada estado (solo salientes). Pueden llegar fuera de orden.
+  enviadoEn    DateTime? @map("enviado_en")
+  entregadoEn  DateTime? @map("entregado_en")
+  fallidoEn    DateTime? @map("fallido_en")
+  errorCodigo  Int?      @map("error_codigo")
+  errorDetalle String?   @map("error_detalle")
+
+  creadoEn DateTime @default(now()) @map("creado_en")
+
+  @@index([contactoId, fechaEn])
+  @@map("mensajes")
+}
+
+// ─────────────── Base de conocimiento del agente (administrable desde el panel) ───────────────
+
+enum CategoriaConocimiento {
+  horario
+  politica
+  plataforma
+  general
+}
+
+/// puede = cosas que el agente SÍ puede hacer | no_puede = límites | escalar = cuándo pasar a un humano
+enum TipoRegla {
+  puede
+  no_puede
+  escalar
+}
+
+model Conocimiento {
+  id            Int                   @id @default(autoincrement())
+  categoria     CategoriaConocimiento @default(general)
+  titulo        String
+  contenido     String
+  activo        Boolean               @default(true)
+  orden         Int                   @default(0)
+  creadoEn      DateTime              @default(now()) @map("creado_en")
+  actualizadoEn DateTime              @updatedAt @map("actualizado_en")
+
+  @@map("conocimiento")
+}
+
+model ReglaAgente {
+  id            Int       @id @default(autoincrement())
+  tipo          TipoRegla
+  descripcion   String
+  activo        Boolean   @default(true)
+  creadoEn      DateTime  @default(now()) @map("creado_en")
+  actualizadoEn DateTime  @updatedAt @map("actualizado_en")
+
+  @@map("reglas_agente")
+}
+
+/// clave/valor: nombre_negocio, personalidad, saludo, mensaje_escalado, mensaje_adjuntos…
+model ConfigAgente {
+  clave         String   @id
+  valor         String
+  actualizadoEn DateTime @updatedAt @map("actualizado_en")
+
+  @@map("config_agente")
+}
+
+/// Datos de pago que se envían TAL CUAL (sin pasar por la IA). Cada fila = un mensaje de WhatsApp.
+model MetodoPago {
+  id            Int      @id @default(autoincrement())
+  /// Identificador legible (PAG001…)
+  codigo        String   @unique
+  /// Orden de envío; el de menor orden es el que se manda si el cliente no pide un banco concreto
+  orden         Int      @default(0)
+  /// Palabras con las que se elige este mensaje según el banco que menciona el cliente
+  palabrasClave String[] @map("palabras_clave")
+  /// Texto exacto del mensaje
+  mensaje       String
+  activo        Boolean  @default(true)
+  creadoEn      DateTime @default(now()) @map("creado_en")
+  actualizadoEn DateTime @updatedAt @map("actualizado_en")
+
+  @@map("metodos_pago")
+}
+
+// ─────────────── Catálogo: producto (plataforma) con precios por duración ("chips") ───────────────
+
+model Producto {
+  id                 Int      @id @default(autoincrement())
+  /// Nombre de la plataforma tal como se muestra: "Netflix" → se envía como *NETFLIX*
+  nombre             String   @unique
+  /// Apodos / errores comunes con los que lo escriben los clientes (netfli, nefli…)
+  palabrasClave      String[] @map("palabras_clave")
+  descripcion        String?
+  moneda             String   @default("USD")
+  /// true = aplican las reglas generales; false = solo las particulares de este producto
+  usaReglasGenerales Boolean  @default(true) @map("usa_reglas_generales")
+  reglasParticulares String?  @map("reglas_particulares")
+  activo             Boolean  @default(true)
+  orden              Int      @default(0)
+  creadoEn           DateTime @default(now()) @map("creado_en")
+  actualizadoEn      DateTime @updatedAt @map("actualizado_en")
+
+  precios ProductoPrecio[]
+
+  @@map("productos")
+}
+
+/// Un "chip": 12 meses > $8.00
+model ProductoPrecio {
+  id         Int      @id @default(autoincrement())
+  productoId Int      @map("producto_id")
+  producto   Producto @relation(fields: [productoId], references: [id], onDelete: Cascade)
+  meses      Int
+  precio     Decimal  @db.Decimal(10, 2)
+
+  @@unique([productoId, meses])
+  @@map("producto_precios")
+}
